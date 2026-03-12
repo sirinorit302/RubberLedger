@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+  <base target="_top">
+  <?!= include('style'); ?>
+  <link href="https://fonts.googleapis.com/css2?family=Kanit:wght@300;400;500&display=swap" rel="stylesheet">
+</head>
+
+<body>
+  <!-- หน้าจอล็อกอิน -->
+  <div id="login-screen" class="app-container">
+    <header>
+      <h1>🌿 เข้าสู่ระบบบัญชีสวนยาง</h1>
+    </header>
+    <div class="form-container">
+      <form id="login-form">
+        <div class="form-group">
+          <label>ชื่อผู้ใช้</label>
+          <input type="text" id="username" required>
+        </div>
+        <div class="form-group">
+          <label>รหัสผ่าน</label>
+          <input type="password" id="password" required>
+        </div>
+        <button type="submit" id="login-btn">เข้าสู่ระบบ</button>
+      </form>
+    </div>
+  </div>
+
+  <!-- หน้าหลักของแอป (ซ่อนไว้ก่อน) -->
+  <div id="main-app" class="app-container" style="display: none;">
+    <header>
+      <h1>🌿 บัญชีสวนยางพารา</h1>
+      <div class="user-info">
+        <p id="user-display"></p>
+        <button onclick="logout()" class="logout-btn">ออกจากระบบ</button>
+      </div>
+    </header>
+
+    <!-- ==========================================
+           หน้าจอสำหรับ ADMIN
+           ========================================== -->
+    <div id="role-admin-view" class="role-view" style="display: none;">
+      <div class="nav-tabs">
+        <button onclick="switchTab('entry')" class="tab-btn active">📝 บันทึก</button>
+        <button onclick="switchTab('analysis')" class="tab-btn">📊 วิเคราะห์</button>
+        <button onclick="switchTab('audit')" class="tab-btn">🔍 ตรวจสอบ</button>
+        <button onclick="switchTab('users')" class="tab-btn">👥 ผู้ใช้</button>
+      </div>
+
+      <div id="admin-entry-content" class="tab-content">
+        <div class="summary-cards">
+          <div class="card income">
+            <h3>รายได้</h3>
+            <p id="total-income-admin">0.00</p>
+          </div>
+          <div class="card expense">
+            <h3>รายจ่าย</h3>
+            <p id="total-expense-admin">0.00</p>
+          </div>
+          <div class="card balance">
+            <h3>คงเหลือ</h3>
+            <p id="total-balance-admin">0.00</p>
+          </div>
+        </div>
+        <div class="form-container">
+          <h3>➕ บันทึกรายการใหม่</h3>
+          <div id="entry-form-placeholder-admin"></div>
+        </div>
+        <div class="admin-zone">
+          <button onclick="runSetup()" class="setup-btn">🛠️ ตั้งค่าโครงสร้างระบบไฟล์และฐานข้อมูล</button>
+        </div>
+      </div>
+
+      <div id="admin-analysis-content" class="tab-content" style="display: none;">
+        <div class="filter-bar date-filter">
+          <input type="date" id="admin-date-start" onchange="renderAnalysis('analysis-placeholder-admin')">
+          <span>ถึง</span>
+          <input type="date" id="admin-date-end" onchange="renderAnalysis('analysis-placeholder-admin')">
+        </div>
+        <div id="analysis-placeholder-admin"></div>
+      </div>
+
+      <div id="admin-audit-content" class="tab-content" style="display: none;">
+        <div id="audit-placeholder-admin"></div>
+      </div>
+
+      <div id="admin-users-content" class="tab-content" style="display: none;">
+        <div class="form-container">
+          <h3>👥 จัดการผู้ใช้ในระบบ</h3>
+          <form id="user-admin-form" class="inline-form">
+            <input type="text" id="u-username" placeholder="Username" required>
+            <input type="text" id="u-password" placeholder="Password" required>
+            <select id="u-role">
+              <option value="data_entry">Data Entry</option>
+              <option value="audit">Audit</option>
+              <option value="viewer">Viewer</option>
+              <option value="admin">Admin</option>
+            </select>
+            <input type="text" id="u-name" placeholder="ชื่อเล่น/ชื่อพนักงาน" required>
+            <button type="submit" class="main-btn">บันทึกผู้ใช้</button>
+          </form>
+          <div class="table-responsive">
+            <table id="user-table">
+              <thead>
+                <tr>
+                  <th>ชื่อ</th>
+                  <th>Role</th>
+                  <th>จัดการ</th>
+                </tr>
+              </thead>
+              <tbody id="user-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+           หน้าจอสำหรับ AUDIT (ผู้ตรวจสอบ)
+           ========================================== -->
+    <div id="role-audit-view" class="role-view" style="display: none;">
+      <div class="nav-tabs">
+        <button onclick="switchAuditTab('summary')" class="tab-btn active">📊 สรุปภาพรวม</button>
+        <button onclick="switchAuditTab('logs')" class="tab-btn">📜 ประวัติรายการ</button>
+      </div>
+
+      <div id="audit-summary-content" class="tab-content">
+        <div class="filter-bar date-filter">
+          <input type="date" id="audit-date-start" onchange="renderAnalysis('analysis-placeholder-audit')">
+          <input type="date" id="audit-date-end" onchange="renderAnalysis('analysis-placeholder-audit')">
+        </div>
+        <div id="analysis-placeholder-audit"></div>
+      </div>
+
+      <div id="audit-logs-content" class="tab-content" style="display: none;">
+        <div class="form-container">
+          <div style="display: flex; justify-content: space-between; align-items: center;">
+            <h3>🔍 ตรวจสอบรายการ</h3>
+            <button onclick="exportToExcel()" class="setup-btn" style="background: #2e7d32;">📥 ส่งออก Excel</button>
+          </div>
+          <div class="filter-bar">
+            <input type="text" id="audit-search" placeholder="ค้นหา..." onkeyup="filterAuditTable()">
+            <select id="audit-filter-type" onchange="filterAuditTable()">
+              <option value="">ทุกประเภท</option>
+              <option value="รายได้">รายได้</option>
+              <option value="รายจ่าย">รายจ่าย</option>
+            </select>
+          </div>
+          <div class="table-responsive">
+            <table id="audit-table">
+              <thead>
+                <tr>
+                  <th>วันที่</th>
+                  <th>ประเภท</th>
+                  <th>หมวดหมู่</th>
+                  <th>จำนวนเงิน</th>
+                  <th>รูปภาพ</th>
+                </tr>
+              </thead>
+              <tbody id="audit-table-body"></tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+           หน้าจอสำหรับ DATA ENTRY (ผู้กรอกข้อมูล)
+           ========================================== -->
+    <div id="role-data_entry-view" class="role-view" style="display: none;">
+      <div class="form-container">
+        <h3>➕ บันทึกส่งข้อมูลสวนยาง</h3>
+        <p style="color: #666; font-size: 0.8rem;">บันทึกข้อมูลประจำวันอย่างละเอียดเพื่อประโยชน์ของสวนเรา</p>
+        <div id="entry-form-placeholder-staff"></div>
+      </div>
+    </div>
+
+    <!-- ==========================================
+           หน้าจอสำหรับ VIEW (ผู้ชม)
+           ========================================== -->
+    <div id="role-viewer-view" class="role-view" style="display: none;">
+      <div class="form-container">
+        <h3>📊 ภาพรวมข้อมูลสรุป</h3>
+        <p style="color: #666; font-size: 0.8rem;">ยินดีต้อนรับ! นี่คือข้อมูลสรุปภาพรวมปัจจุบันของสวนยาง</p>
+
+        <div class="summary-cards">
+          <div class="card balance">
+            <h3>ยอดเงินคงเหลือปัจจุบัน</h3>
+            <p id="total-balance-viewer" style="font-size: 1.5rem;">0.00</p>
+          </div>
+        </div>
+
+        <div id="analysis-placeholder-viewer"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ส่วนกลาง: Template ฟอร์มบันทึกข้อมูล (ใช้ซ้ำได้) -->
+  <template id="entry-form-template">
+    <form class="ledger-form">
+      <div class="form-group">
+        <label>วันที่</label>
+        <input type="date" class="f-date" required>
+      </div>
+      <div class="form-group">
+        <label>ประเภท</label>
+        <select class="f-type" onchange="updateCategoriesInForm(this)" required>
+          <option value="รายได้">รายได้</option>
+          <option value="รายจ่าย">รายจ่าย</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>หมวดหมู่</label>
+        <select class="f-category" required></select>
+      </div>
+      <div class="form-group">
+        <label>จำนวนเงิน (บาท)</label>
+        <input type="number" class="f-amount" step="0.01" required placeholder="0.00">
+      </div>
+      <div class="form-group">
+        <label>หมายเหตุ</label>
+        <input type="text" class="f-note" placeholder="ระบุรายละเอียดเพิ่มเติม">
+      </div>
+      <div class="form-group">
+        <label>📁 อัปโหลดรูปภาพ (ใบเสร็จ/รูปน้ำยาง)</label>
+        <input type="file" class="f-image" accept="image/*">
+      </div>
+      <button type="submit" class="main-btn">🚀 บันทึกข้อมูล</button>
+    </form>
+  </template>
+
+  <!-- ส่วนกลาง: Template Dashboard วิเคราะห์ -->
+  <template id="analysis-template">
+    <div class="form-container">
+      <h3>📈 วิเคราะห์สถิติและแนวโน้ม</h3>
+      <canvas class="trend-chart-canvas" style="width:100%; height:250px;"></canvas>
+      <div class="insights-container">
+        <h3>💡 ข้อแนะนำจากระบบ</h3>
+        <ul class="insights-list"></ul>
+      </div>
+    </div>
+  </template>
+
+  <!-- Chart.js สำหรับทำกราฟ -->
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <?!= include('javascript'); ?>
+</body>
+
+</html>

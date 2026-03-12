@@ -1,0 +1,359 @@
+<script>
+    let allCategories = [];
+    let currentUser = null;
+
+    // เมื่อหน้าเว็บโหลดเสร็จ
+    window.onload = function () {
+        // จัดการฟอร์ม Login
+        const loginForm = document.getElementById('login-form');
+        if (loginForm) {
+            loginForm.onsubmit = function (e) {
+                e.preventDefault();
+                const loginBtn = document.getElementById('login-btn');
+                loginBtn.disabled = true;
+                loginBtn.innerText = 'กำลังเข้าสู่ระบบ...';
+
+                const user = document.getElementById('username').value;
+                const pass = document.getElementById('password').value;
+
+                google.script.run.withSuccessHandler(function (res) {
+                    if (res.status === 'success') {
+                        currentUser = res.user;
+                        loadInitialData(); // โหลดข้อมูลพื้นฐานก่อนเข้าแอป
+                    } else {
+                        alert(res.message);
+                        loginBtn.disabled = false;
+                        loginBtn.innerText = 'เข้าสู่ระบบ';
+                    }
+                }).checkLogin(user, pass);
+            };
+        }
+    };
+
+    function loadInitialData() {
+        google.script.run.withSuccessHandler(function (categories) {
+            allCategories = categories;
+            showApp();
+        }).getCategories();
+    }
+
+    function showApp() {
+        document.getElementById('login-screen').style.display = 'none';
+        const mainApp = document.getElementById('main-app');
+        mainApp.style.display = 'block';
+        document.getElementById('user-display').innerText = `👷 ${currentUser.name} | บทบาท: ${currentUser.role}`;
+
+        // ซ่อนทุก Role View ก่อน
+        document.querySelectorAll('.role-view').forEach(v => v.style.display = 'none');
+
+        // แสดงเฉพาะ View ของ Role นั้นๆ
+        const currentView = document.getElementById(`role-${currentUser.role}-view`);
+        if (currentView) currentView.style.display = 'block';
+
+        // เตรียมหน้าจอเริ่มต้นของแต่ละ Role
+        if (currentUser.role === 'admin') {
+            renderEntryForm('admin-entry-content', 'entry-form-placeholder-admin');
+            switchTab('entry');
+        } else if (currentUser.role === 'audit') {
+            switchAuditTab('summary');
+        } else if (currentUser.role === 'data_entry') {
+            renderEntryForm('role-data_entry-view', 'entry-form-placeholder-staff');
+        } else if (currentUser.role === 'viewer') {
+            refreshViewerSummary();
+            renderAnalysis('analysis-placeholder-viewer');
+        }
+    }
+
+    function refreshViewerSummary() {
+        google.script.run.withSuccessHandler(function (summary) {
+            const balanceElem = document.getElementById('total-balance-viewer');
+            if (balanceElem) balanceElem.innerText = summary.balance.toLocaleString();
+        }).getSummary();
+    }
+
+    // --- ระบบจัดการ Tabs สลับหน้าจอ ---
+    function switchTab(tab) {
+        const role = 'admin';
+        document.getElementById(`${role}-entry-content`).style.display = tab === 'entry' ? 'block' : 'none';
+        document.getElementById(`${role}-analysis-content`).style.display = tab === 'analysis' ? 'block' : 'none';
+        document.getElementById(`${role}-audit-content`).style.display = tab === 'audit' ? 'block' : 'none';
+        document.getElementById(`${role}-users-content`).style.display = tab === 'users' ? 'block' : 'none';
+
+        const btns = document.querySelectorAll('#role-admin-view .tab-btn');
+        btns[0].classList.toggle('active', tab === 'entry');
+        btns[1].classList.toggle('active', tab === 'analysis');
+        btns[2].classList.toggle('active', tab === 'audit');
+        btns[3].classList.toggle('active', tab === 'users');
+
+        if (tab === 'entry') refreshSummary();
+        if (tab === 'analysis') renderAnalysis('analysis-placeholder-admin');
+        if (tab === 'audit') renderAuditLogs('audit-placeholder-admin');
+        if (tab === 'users') loadUserTable();
+    }
+
+    function switchAuditTab(tab) {
+        document.getElementById('audit-summary-content').style.display = tab === 'summary' ? 'block' : 'none';
+        document.getElementById('audit-logs-content').style.display = tab === 'logs' ? 'block' : 'none';
+
+        const btns = document.querySelectorAll('#role-audit-view .tab-btn');
+        btns[0].classList.toggle('active', tab === 'summary');
+        btns[1].classList.toggle('active', tab === 'logs');
+
+        if (tab === 'summary') renderAnalysis('analysis-placeholder-audit');
+        if (tab === 'logs') loadAuditLogsTable();
+    }
+
+    // --- ตัวช่วยจัดการ UI Components ---
+    function renderEntryForm(parentId, placeholderId) {
+        const placeholder = document.getElementById(placeholderId);
+        if (!placeholder) return;
+        placeholder.innerHTML = document.getElementById('entry-form-template').innerHTML;
+
+        const form = placeholder.querySelector('form');
+        form.querySelector('.f-date').value = new Date().toISOString().split('T')[0];
+        
+        // Populate initial categories
+        const typeSelect = form.querySelector('.f-type');
+        updateCategoriesInForm(typeSelect);
+
+        form.onsubmit = function (e) {
+            e.preventDefault();
+            const btn = form.querySelector('button');
+            btn.disabled = true;
+            btn.innerText = 'กำลังส่งข้อมูลและอัปโหลดรูป...';
+
+            const file = form.querySelector('.f-image').files[0];
+            if (file) {
+                const reader = new FileReader();
+                reader.onload = (ev) => {
+                    submitData(form, { name: file.name, data: ev.target.result });
+                };
+                reader.readAsDataURL(file);
+            } else {
+                submitData(form, null);
+            }
+        };
+    }
+
+    function submitData(form, imageFile) {
+        const data = {
+            date: form.querySelector('.f-date').value,
+            type: form.querySelector('.f-type').value,
+            category: form.querySelector('.f-category').value,
+            amount: form.querySelector('.f-amount').value,
+            note: form.querySelector('.f-note').value
+        };
+
+        google.script.run.withSuccessHandler(function (response) {
+            alert(response.message);
+            if (response.status === 'success') {
+                form.reset();
+                form.querySelector('.f-date').value = new Date().toISOString().split('T')[0];
+                if (currentUser.role === 'admin') refreshSummary();
+            }
+            const btn = form.querySelector('button');
+            btn.disabled = false;
+            btn.innerText = '🚀 บันทึกข้อมูล';
+        }).addTransaction(data, currentUser.role, imageFile);
+    }
+
+    function updateCategoriesInForm(selectElem) {
+        const type = selectElem.value;
+        const form = selectElem.closest('form');
+        if (!form) return;
+        const catSelect = form.querySelector('.f-category');
+        catSelect.innerHTML = '';
+
+        const filtered = allCategories.filter(c => c.type === type);
+        filtered.forEach(c => {
+            const option = document.createElement('option');
+            option.value = c.name;
+            option.text = c.name;
+            catSelect.appendChild(option);
+        });
+    }
+
+    function renderAnalysis(containerId) {
+        const container = document.getElementById(containerId);
+        if (!container) return;
+
+        let start, end;
+        if (currentUser.role === 'admin') {
+            start = document.getElementById('admin-date-start').value;
+            end = document.getElementById('admin-date-end').value;
+        } else {
+            start = document.getElementById('audit-date-start').value || '';
+            end = document.getElementById('audit-date-end').value || '';
+        }
+
+        container.innerHTML = document.getElementById('analysis-template').innerHTML;
+
+        google.script.run.withSuccessHandler(function (data) {
+            const list = container.querySelector('.insights-list');
+            data.insights.forEach(text => {
+                const li = document.createElement('li');
+                li.innerHTML = text.replace(/\*\*(.*?)\*\*/g, '<b>$1</b>');
+                list.appendChild(li);
+            });
+
+            const ctx = container.querySelector('.trend-chart-canvas').getContext('2d');
+            new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: data.months,
+                    datasets: [
+                        { label: 'รายได้', data: data.incomeTrend, borderColor: '#4caf50', fill: false },
+                        { label: 'รายจ่าย', data: data.expenseTrend, borderColor: '#f44336', fill: false }
+                    ]
+                },
+                options: { responsive: true, maintainAspectRatio: false, plugins: { legend: { position: 'bottom' } } }
+            });
+        }).getDetailedAnalysis(start, end);
+    }
+
+    // --- ฟีเจอร์สำหรับ AUDIT: ประวัติรายการและการค้นหา ---
+    let rawAuditData = [];
+
+    function loadAuditLogsTable() {
+        const body = document.getElementById('audit-table-body');
+        body.innerHTML = '<tr><td colspan="5">กำลังโหลดข้อมูล...</td></tr>';
+
+        google.script.run.withSuccessHandler(function (data) {
+            rawAuditData = data.rows;
+            displayAuditTable(rawAuditData);
+        }).getAllTransactions();
+    }
+
+    function displayAuditTable(rows) {
+        const body = document.getElementById('audit-table-body');
+        body.innerHTML = '';
+
+        rows.forEach(row => {
+            const tr = document.createElement('tr');
+            const date = new Date(row[1]).toLocaleDateString('th-TH');
+            const amountClass = row[2] === 'รายได้' ? 'income-text' : 'expense-text';
+            const imgCell = row[6] ? `<img src="${row[6]}" class="audit-thumb" onclick="window.open('${row[6]}')">` : '-';
+
+            tr.innerHTML = `
+                <td>${date}</td>
+                <td><span class="${amountClass}">${row[2]}</span></td>
+                <td>${row[3]}</td>
+                <td><b>${parseFloat(row[4]).toLocaleString()}</b></td>
+                <td>${imgCell}</td>
+            `;
+            body.appendChild(tr);
+        });
+    }
+
+    function filterAuditTable() {
+        const query = document.getElementById('audit-search').value.toLowerCase();
+        const typeFilter = document.getElementById('audit-filter-type').value;
+
+        const filtered = rawAuditData.filter(row => {
+            const matchType = typeFilter === '' || row[2] === typeFilter;
+            const matchText = row.some(cell => String(cell).toLowerCase().includes(query));
+            return matchType && matchText;
+        });
+
+        displayAuditTable(filtered);
+    }
+
+    function renderAuditLogs(placeholderId) {
+        const ph = document.getElementById(placeholderId);
+        ph.innerHTML = '<div class="form-container"><h3>🔍 ข้อมูลตรวจสอบ (โหมดตาราง)</h3><div id="audit-logs-inner"></div></div>';
+        // สำหรับ Admin เราจะใช้หน้าตาคล้าย Audit แต่ย่อลง
+        loadAuditLogsTable();
+        // ย้ายตารางไปใส่ Ph
+        document.getElementById('audit-logs-inner').innerHTML = document.getElementById('audit-logs-content').innerHTML;
+    }
+
+    // --- ระบบจัดการผู้ใช้ User Management ---
+    function loadUserTable() {
+        google.script.run.withSuccessHandler(function (data) {
+            const body = document.getElementById('user-table-body');
+            body.innerHTML = '';
+            data.shift(); // remove header
+            data.forEach(u => {
+                const tr = document.createElement('tr');
+                tr.innerHTML = `<td>${u[3]} (@${u[0]})</td><td>${u[2]}</td><td><button onclick="deleteUserRow('${u[0]}')" style="padding:2px 5px; background:#f44336; border:none; color:white; border-radius:4px;">ลบ</button></td>`;
+                body.appendChild(tr);
+            });
+        }).getUsersList();
+    }
+
+    document.getElementById('user-admin-form').onsubmit = function (e) {
+        e.preventDefault();
+        const data = {
+            username: document.getElementById('u-username').value,
+            password: document.getElementById('u-password').value,
+            role: document.getElementById('u-role').value,
+            name: document.getElementById('u-name').value
+        };
+        google.script.run.withSuccessHandler(function (msg) {
+            alert(msg);
+            loadUserTable();
+            document.getElementById('user-admin-form').reset();
+        }).saveUser(data);
+    };
+
+    function deleteUserRow(username) {
+        if (confirm('คุณต้องการลบผู้ใช้ ' + username + ' ใช่หรือไม่?')) {
+            google.script.run.withSuccessHandler(function (msg) {
+                alert(msg);
+                loadUserTable();
+            }).deleteUser(username);
+        }
+    }
+
+    // --- Export Excel (CSV) ---
+    function exportToExcel() {
+        google.script.run.withSuccessHandler(function (data) {
+            let csvContent = "data:text/csv;charset=utf-8,\uFEFF";
+            csvContent += data.headers.join(",") + "\r\n";
+            data.rows.forEach(row => {
+                csvContent += row.join(",") + "\r\n";
+            });
+            const encodedUri = encodeURI(csvContent);
+            const link = document.createElement("a");
+            link.setAttribute("href", encodedUri);
+            link.setAttribute("download", "RubberLedger_Data.csv");
+            document.body.appendChild(link);
+            link.click();
+        }).getAllTransactions();
+    }
+
+    function refreshSummary() {
+        const start = currentUser.role === 'admin' ? document.getElementById('admin-date-start').value : '';
+        const end = currentUser.role === 'admin' ? document.getElementById('admin-date-end').value : '';
+        google.script.run.withSuccessHandler(function (summary) {
+            const incomeElem = document.getElementById('total-income-admin');
+            const expenseElem = document.getElementById('total-expense-admin');
+            const balanceElem = document.getElementById('total-balance-admin');
+            if (incomeElem) {
+                incomeElem.innerText = summary.income.toLocaleString();
+                expenseElem.innerText = summary.expense.toLocaleString();
+                balanceElem.innerText = summary.balance.toLocaleString();
+            }
+        }).getSummary(start, end);
+    }
+
+    function logout() {
+        currentUser = null;
+        document.getElementById('main-app').style.display = 'none';
+        document.getElementById('login-screen').style.display = 'block';
+        document.getElementById('username').value = '';
+        document.getElementById('password').value = '';
+        const loginBtn = document.getElementById('login-btn');
+        loginBtn.disabled = false;
+        loginBtn.innerText = 'เข้าสู่ระบบ';
+    }
+
+    function runSetup() {
+        if (confirm('คุณต้องการสร้างโครงสร้างตารางข้อมูลใน Google Sheet ใช่หรือไม่?')) {
+            google.script.run.withSuccessHandler(function (res) {
+                alert(res);
+                loadInitialData();
+            }).setupDatabase();
+        }
+    }
+</script>
